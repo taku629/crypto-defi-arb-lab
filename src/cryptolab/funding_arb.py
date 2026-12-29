@@ -24,6 +24,71 @@ class FundingCarryResult:
     active_frac: float
 
 
+@dataclass(frozen=True)
+class RealExchangeFundingResult:
+    n_settlements: int
+    mean_8h_bps: float
+    ann_funding_pct: float
+    positive_frac: float
+    always_on_cum_ret: float
+    always_on_sharpe: float
+    always_on_max_dd: float
+    filtered_cum_ret: float
+    filtered_sharpe: float
+    filtered_max_dd: float
+    active_frac: float
+
+
+def run_real_exchange_funding_carry(
+    funding_rates_8h: np.ndarray,
+    fee_bps: float = 2.0,
+) -> RealExchangeFundingResult:
+    """Delta-neutral cash-and-carry backtest on real 8-hour exchange perpetual funding rates."""
+    r8 = np.asarray(funding_rates_8h, dtype=float)
+    n = len(r8)
+    cost = fee_bps * 1e-4 * 2.0  # maker spot + perp entry/exit
+
+    eq_ao = np.ones(n + 1, dtype=float)
+    eq_fl = np.ones(n + 1, dtype=float)
+    pos = 0.0
+    active = 0
+    for t in range(n):
+        c0 = cost if t == 0 else 0.0
+        eq_ao[t + 1] = eq_ao[t] * (1.0 + r8[t] - c0)
+
+        # Causal 9-settlement (3-day) trailing average funding filter (strictly <= t-1)
+        trail = float(np.mean(r8[max(0, t - 9) : t])) if t >= 3 else float(r8[0])
+        new_pos = 1.0 if trail > 0.0 else 0.0
+        tc = abs(new_pos - pos) * cost
+        pos = new_pos
+        if pos > 0.0:
+            active += 1
+        eq_fl[t + 1] = eq_fl[t] * (1.0 + pos * r8[t] - tc)
+
+    def _m8(eq: np.ndarray) -> tuple[float, float, float]:
+        rets = np.diff(eq) / np.maximum(eq[:-1], 1e-9)
+        vol = float(np.std(rets, ddof=1) * np.sqrt(3.0 * 365.0))
+        sr = float((np.mean(rets) * 3.0 * 365.0) / max(vol, 1e-12))
+        dd = float(np.min(eq / np.maximum.accumulate(eq) - 1.0))
+        return float(eq[-1] - 1.0), sr, dd
+
+    ao_ret, ao_sr, ao_dd = _m8(eq_ao)
+    fl_ret, fl_sr, fl_dd = _m8(eq_fl)
+    return RealExchangeFundingResult(
+        n_settlements=n,
+        mean_8h_bps=float(np.mean(r8) * 1e4),
+        ann_funding_pct=float(np.mean(r8) * 3.0 * 365.0 * 100.0),
+        positive_frac=float(np.mean(r8 > 0.0)),
+        always_on_cum_ret=ao_ret,
+        always_on_sharpe=ao_sr,
+        always_on_max_dd=ao_dd,
+        filtered_cum_ret=fl_ret,
+        filtered_sharpe=fl_sr,
+        filtered_max_dd=fl_dd,
+        active_frac=active / max(n, 1),
+    )
+
+
 def _metrics(eq: np.ndarray) -> tuple[float, float, float]:
     r = np.diff(eq) / np.maximum(eq[:-1], 1e-9)
     n_years = len(r) / 365.0

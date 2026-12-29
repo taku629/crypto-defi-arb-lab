@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from cryptolab.cli import load_crypto_csv
-from cryptolab.funding_arb import run_funding_carry_backtest
+from cryptolab.cli import load_crypto_csv, load_okx_funding_csv
+from cryptolab.funding_arb import run_funding_carry_backtest, run_real_exchange_funding_carry
 from cryptolab.uniswap_v3 import (
     backtest_clmm_lvr,
     capital_efficiency,
@@ -15,6 +15,7 @@ from cryptolab.uniswap_v3 import (
 )
 
 DATA_CSV = Path(__file__).resolve().parents[1] / "data" / "crypto_spot_daily.csv"
+OKX_FUNDING_CSV = Path(__file__).resolve().parents[1] / "data" / "okx_btc_funding_rates.csv"
 
 
 def test_uniswap_v3_clmm_concavity_and_greeks() -> None:
@@ -51,3 +52,12 @@ def test_perp_funding_carry_on_real_btc() -> None:
     assert res.always_on_sharpe > res.btc_sharpe
     assert res.filtered_sharpe > res.always_on_sharpe
     assert abs(res.filtered_max_dd) < abs(res.btc_max_dd)
+
+
+def test_real_okx_perp_funding_carry() -> None:
+    rates_8h = load_okx_funding_csv(OKX_FUNDING_CSV)
+    res = run_real_exchange_funding_carry(rates_8h)
+    assert res.n_settlements >= 200
+    assert res.positive_frac > 0.65
+    assert res.always_on_cum_ret > 0.0
+    assert res.always_on_sharpe > 1.5

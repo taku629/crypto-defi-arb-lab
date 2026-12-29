@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from cryptolab.funding_arb import run_funding_carry_backtest
+from cryptolab.funding_arb import run_funding_carry_backtest, run_real_exchange_funding_carry
 from cryptolab.plots import plot_clmm_lvr_attribution, plot_funding_carry
 from cryptolab.uniswap_v3 import backtest_clmm_lvr
 
@@ -28,8 +28,24 @@ def load_crypto_csv(csv_path: Path) -> tuple[list[str], np.ndarray, np.ndarray]:
     return dates, np.asarray(btc, dtype=float), np.asarray(eth, dtype=float)
 
 
+def load_okx_funding_csv(csv_path: Path) -> np.ndarray:
+    rates: list[float] = []
+    with csv_path.open("r", encoding="utf-8") as f:
+        reader = csv.reader(f)
+        next(reader)
+        for row in reader:
+            rates.append(float(row[2]))
+    return np.asarray(rates, dtype=float)
+
+
 def run_all(csv_path: Path, figures_dir: Path, out_dir: Path) -> None:
     dates, btc, eth = load_crypto_csv(csv_path)
+    okx_csv = csv_path.parent / "okx_btc_funding_rates.csv"
+    real_okx = (
+        run_real_exchange_funding_carry(load_okx_funding_csv(okx_csv))
+        if okx_csv.exists()
+        else None
+    )
 
     clmm_results = [
         backtest_clmm_lvr(eth, range_pct=0.10, label="±10% Narrow"),
@@ -70,6 +86,23 @@ def run_all(csv_path: Path, figures_dir: Path, out_dir: Path) -> None:
             "filtered_max_dd": carry.filtered_max_dd,
             "active_frac": carry.active_frac,
         },
+        "real_okx_btc_funding_carry": (
+            {
+                "n_settlements": real_okx.n_settlements,
+                "mean_8h_bps": real_okx.mean_8h_bps,
+                "ann_funding_pct": real_okx.ann_funding_pct,
+                "positive_frac": real_okx.positive_frac,
+                "always_on_cum_ret": real_okx.always_on_cum_ret,
+                "always_on_sharpe": real_okx.always_on_sharpe,
+                "always_on_max_dd": real_okx.always_on_max_dd,
+                "filtered_cum_ret": real_okx.filtered_cum_ret,
+                "filtered_sharpe": real_okx.filtered_sharpe,
+                "filtered_max_dd": real_okx.filtered_max_dd,
+                "active_frac": real_okx.active_frac,
+            }
+            if real_okx is not None
+            else None
+        ),
     }
     (out_dir / "summary.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
@@ -86,6 +119,13 @@ def run_all(csv_path: Path, figures_dir: Path, out_dir: Path) -> None:
         f"BTC Perp Funding Carry : Always-On CAGR={carry.always_on_cagr*100:+.2f}% (SR={carry.always_on_sharpe:.2f}, MaxDD={carry.always_on_max_dd*100:.2f}%) | "
         f"Filtered CAGR={carry.filtered_cagr*100:+.2f}% (SR={carry.filtered_sharpe:.2f}, MaxDD={carry.filtered_max_dd*100:.2f}%, Active={carry.active_frac*100:.1f}%)"
     )
+    if real_okx is not None:
+        print(
+            f"Real OKX BTC-USDT-SWAP ({real_okx.n_settlements} 8h settlements): "
+            f"Mean={real_okx.mean_8h_bps:+.3f}bps/8h ({real_okx.ann_funding_pct:+.2f}% ann, {real_okx.positive_frac*100:.1f}% pos) | "
+            f"Always-On CumRet={real_okx.always_on_cum_ret*100:+.2f}% (SR={real_okx.always_on_sharpe:.2f}, MaxDD={real_okx.always_on_max_dd*100:.2f}%) | "
+            f"Filtered CumRet={real_okx.filtered_cum_ret*100:+.2f}% (SR={real_okx.filtered_sharpe:.2f}, MaxDD={real_okx.filtered_max_dd*100:.2f}%)"
+        )
     print(f"Saved 2 SVG figures to {figures_dir}")
 
 

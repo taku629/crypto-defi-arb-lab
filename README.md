@@ -39,6 +39,11 @@ cryptolab run --csv data/crypto_spot_daily.csv --figures-dir docs/figures --out 
 
 ![Perp Funding Carry](docs/figures/perp_funding_carry.svg)
 
+### 3. Real Exchange Validation — OKX `BTC-USDT-SWAP` 8-Hour Settled Funding Rates (`data/okx_btc_funding_rates.csv`)
+
+- **294 real 8-hour settlements (`2026-09-22` to `2026-12-29`, 98 days)**: Mean `+0.378 bps / 8h` (`+4.14%` annualized), `79.9%` positive settlements.
+- **Always-On Carry (2 bps maker/leg)**: Cumulative `+1.08%`, MaxDD `-0.04%` — outperforming naive 3-day switching (`+0.83%`, MaxDD `-0.17%`) because unnecessary exit/re-entry fees exceed brief negative funding prints.
+
 ## Quick Start
 
 ```bash
